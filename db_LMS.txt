@@ -1,0 +1,212 @@
+USE master;
+GO
+
+-- Xóa database cũ nếu đang bị lỗi
+IF EXISTS (SELECT name FROM sys.databases WHERE name = N'LMS_Database')
+BEGIN
+    ALTER DATABASE LMS_Database SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+    DROP DATABASE LMS_Database;
+END
+GO
+
+-- Tạo lại Database mới
+CREATE DATABASE LMS_Database;
+GO
+
+USE LMS_Database;
+GO
+
+-- ==========================================
+-- 1. TẠO CẤU TRÚC CÁC BẢNG (TABLES)
+-- ==========================================
+
+CREATE TABLE Semester (
+    SemesterId INT IDENTITY(1,1) PRIMARY KEY,
+    SemesterName NVARCHAR(100) NOT NULL,
+    StartDate DATETIME NOT NULL,
+    EndDate DATETIME NOT NULL
+);
+
+CREATE TABLE Course (
+    CourseId INT IDENTITY(1,1) PRIMARY KEY,
+    CourseName NVARCHAR(100) NOT NULL,
+    SemesterId INT,
+    CONSTRAINT FK_Course_Semester FOREIGN KEY (SemesterId) REFERENCES Semester(SemesterId) ON DELETE SET NULL
+);
+
+CREATE TABLE Subject (
+    SubjectId INT IDENTITY(1,1) PRIMARY KEY,
+    SubjectCode VARCHAR(20) NOT NULL UNIQUE,
+    SubjectName NVARCHAR(100) NOT NULL,
+    Credit INT NOT NULL
+);
+
+CREATE TABLE Student (
+    StudentId INT IDENTITY(1,1) PRIMARY KEY,
+    FullName NVARCHAR(100) NOT NULL,
+    Email VARCHAR(100) NOT NULL UNIQUE,
+    DateOfBirth DATETIME NOT NULL
+);
+
+CREATE TABLE Enrollment (
+    EnrollmentId INT IDENTITY(1,1) PRIMARY KEY,
+    StudentId INT NOT NULL,
+    CourseId INT NOT NULL,
+    EnrollDate DATETIME NOT NULL DEFAULT GETDATE(),
+    Status VARCHAR(20) NOT NULL CHECK (Status IN ('Active', 'Completed', 'Dropped')),
+    CONSTRAINT FK_Enrollment_Student FOREIGN KEY (StudentId) REFERENCES Student(StudentId) ON DELETE CASCADE,
+    CONSTRAINT FK_Enrollment_Course FOREIGN KEY (CourseId) REFERENCES Course(CourseId) ON DELETE CASCADE,
+    CONSTRAINT UQ_Student_Course UNIQUE (StudentId, CourseId)
+);
+
+CREATE TABLE Users (
+    UserId INT IDENTITY(1,1) PRIMARY KEY,
+    Username VARCHAR(50) NOT NULL UNIQUE,
+    PasswordHash VARCHAR(255) NOT NULL,
+    Role VARCHAR(20) NOT NULL
+);
+
+CREATE TABLE RefreshTokens (
+    RefreshTokenId INT IDENTITY(1,1) PRIMARY KEY,
+    UserId INT NOT NULL,
+    Token VARCHAR(500) NOT NULL,
+    ExpiryDate DATETIME NOT NULL,
+    IsRevoked BIT NOT NULL DEFAULT 0,
+    CreatedAt DATETIME NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT FK_RefreshTokens_Users
+        FOREIGN KEY (UserId)
+        REFERENCES Users(UserId)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE AuditLogs (
+    AuditLogId INT IDENTITY(1,1) PRIMARY KEY,
+    UserId INT NULL,
+    Action VARCHAR(100) NOT NULL,
+    EntityName VARCHAR(100) NULL,
+    EntityId VARCHAR(50) NULL,
+    Details NVARCHAR(MAX) NULL,
+    IpAddress VARCHAR(50) NULL,
+    CreatedAt DATETIME NOT NULL DEFAULT GETDATE(),
+    CONSTRAINT FK_AuditLogs_Users
+        FOREIGN KEY (UserId)
+        REFERENCES Users(UserId)
+);
+GO
+
+-- ==========================================
+-- 2. CHÈN DỮ LIỆU MẪU CHUẨN (SEEDING DATA)
+-- ==========================================
+
+-- 2.1. Thêm Semester (5 bản ghi)
+INSERT INTO Semester (SemesterName, StartDate, EndDate) VALUES 
+(N'Spring 2025', '2025-01-05', '2025-04-30'),
+(N'Summer 2025', '2025-05-10', '2025-08-25'),
+(N'Fall 2025',   '2025-09-05', '2025-12-20'),
+(N'Spring 2026', '2026-01-05', '2026-04-30'),
+(N'Summer 2026', '2026-05-10', '2026-08-25');
+
+-- 2.2. Thêm Subject (10 bản ghi)
+INSERT INTO Subject (SubjectCode, SubjectName, Credit) VALUES 
+('PRN211', N'Cross-Platform Application Development with .NET', 3),
+('PRN221', N'Advanced Cross-Platform Application Development', 3),
+('PRN231', N'Building API with ASP.NET Core', 3),
+('SWD392', N'Software Architecture and Design', 3),
+('SWE201', N'Introduction to Software Engineering', 3),
+('DBI202', N'Introduction to Databases', 3),
+('PRF192', N'Programming Fundamentals (C)', 3),
+('PRO192', N'Object-Oriented Programming (Java)', 3),
+('IAD101', N'Introduction to AI and Data Science', 3),
+('EXE101', N'Experiential Entrepreneurship 1', 2);
+
+-- 2.3. Thêm Course (20 bản ghi)
+INSERT INTO Course (CourseName, SemesterId) VALUES 
+(N'PRN211 - SE1801', 1), (N'DBI202 - SE1802', 1), (N'PRF192 - SE1803', 1), (N'EXE101 - SE1804', 1),
+(N'PRN221 - SE1801', 2), (N'PRO192 - SE1802', 2), (N'SWE201 - SE1805', 2), (N'IAD101 - SE1806', 2),
+(N'PRN231 - SE1801', 3), (N'SWD392 - SE1802', 3), (N'DBI202 - SE1807', 3), (N'PRN211 - SE1808', 3),
+(N'PRN231 - SE1809', 4), (N'SWD392 - SE1810', 4), (N'SWE201 - SE1811', 4), (N'EXE101 - SE1812', 4),
+(N'PRN221 - SE1813', 5), (N'PRO192 - SE1814', 5), (N'IAD101 - SE1815', 5), (N'PRF192 - SE1816', 5);
+
+-- Users are seeded by the API with ASP.NET Core PasswordHasher.
+
+-- 2.4. Thêm Student (Đúng 50 bản ghi, không dùng hàm chọn ngẫu nhiên tên để tránh NULL)
+SET NOCOUNT ON;
+CREATE TABLE #TempNames (Id INT IDENTITY(1,1), LastName NVARCHAR(50), MiddleName NVARCHAR(50), FirstName NVARCHAR(50));
+INSERT INTO #TempNames VALUES 
+(N'Nguyễn', N'Văn', N'Anh'), (N'Trần', N'Thị', N'Bình'), (N'Lê', N'Minh', N'Chi'), (N'Phạm', N'Đức', N'Dũng'), (N'Hoàng', N'Anh', N'Giang'),
+(N'Vũ', N'Hải', N'Hương'), (N'Đặng', N'Quang', N'Khoa'), (N'Bùi', N'Xuân', N'Linh'), (N'Đỗ', N'Tuấn', N'Minh'), (N'Hồ', N'Ngọc', N'Nam'),
+(N'Nguyễn', N'Thanh', N'Sơn'), (N'Trần', N'Hồng', N'Ngọc'), (N'Lê', N'Gia', N'Bảo'), (N'Phạm', N'Duy', N'Khánh'), (N'Hoàng', N'Quốc', N'Thắng'),
+(N'Vũ', N'Như', N'Quỳnh'), (N'Đặng', N'Hoài', N'An'), (N'Bùi', N'Trọng', N'Phúc'), (N'Đỗ', N'Mạnh', N'Hùng'), (N'Hồ', N'Thu', N'Thảo'),
+(N'Nguyễn', N'Khắc', N'Cường'), (N'Trần', N'Văn', N'Đông'), (N'Lê', N'Thị', N'Mai'), (N'Phạm', N'Hoài', N'Nam'), (N'Hoàng', N'Cẩm', N'Tú'),
+(N'Vũ', N'Thành', N'Long'), (N'Đặng', N'Đình', N'Trung'), (N'Bùi', N'Bảo', N'Trâm'), (N'Đỗ', N'Đức', N'Toàn'), (N'Hồ', N'Vĩnh', N'Hưng'),
+(N'Nguyễn', N'Thị', N'Dung'), (N'Trần', N'Minh', N'Quân'), (N'Lê', N'Đức', N'Thịnh'), (N'Phạm', N'Quỳnh', N'Trang'), (N'Hoàng', N'Minh', N'Triết'),
+(N'Vũ', N'Thế', N'Vinh'), (N'Đặng', N'Hữu', N'Phước'), (N'Bùi', N'Nguyên', N'Khôi'), (N'Đỗ', N'Phương', N'Nam'), (N'Hồ', N'Chí', N'Kiên'),
+(N'Nguyễn', N'Đăng', N'Khoa'), (N'Trần', N'Bảo', N'Yến'), (N'Lê', N'Thanh', N'Huyền'), (N'Phạm', N'Ngọc', N'Thạch'), (N'Hoàng', N'Tuấn', N'Kiệt'),
+(N'Vũ', N'Hạ', N'Vy'), (N'Đặng', N'Thu', N'Hà'), (N'Bùi', N'Tú', N'Uyên'), (N'Đỗ', N'Quang', N'Huy'), (N'Hồ', N'Nhật', N'Minh');
+
+DECLARE @stu_i INT = 1;
+DECLARE @FullName NVARCHAR(100), @Email VARCHAR(100), @BirthDate DATETIME;
+
+WHILE @stu_i <= 50
+BEGIN
+    SELECT @FullName = LastName + ' ' + MiddleName + ' ' + FirstName 
+    FROM #TempNames WHERE Id = @stu_i;
+    
+    SET @Email = 'student' + CAST(@stu_i AS VARCHAR) + '@fpt.edu.vn';
+    SET @BirthDate = DATEADD(DAY, CAST(RAND()*3000 AS INT), '2002-01-01');
+
+    INSERT INTO Student (FullName, Email, DateOfBirth) VALUES (@FullName, @Email, @BirthDate);
+    SET @stu_i = @stu_i + 1;
+END;
+DROP TABLE #TempNames;
+
+-- 2.5. Thêm Enrollment (Đúng chính xác 500 bản ghi, bảo đảm không lỗi NULL/Khóa ngoại)
+DECLARE @EnrollCount INT = 0;
+DECLARE @StudentId INT, @CourseId INT, @EnrollDate DATETIME, @Status VARCHAR(20);
+
+WHILE @EnrollCount < 500
+BEGIN
+    SET @StudentId = CAST(RAND() * 50 + 1 AS INT); -- Chạy từ 1 đến 50 (Vì đã chắc chắn có 50 sinh viên)
+    SET @CourseId = CAST(RAND() * 20 + 1 AS INT);  -- Chạy từ 1 đến 20
+    SET @Status = CASE CAST(RAND() * 3 + 1 AS INT) 
+                    WHEN 1 THEN 'Active' 
+                    WHEN 2 THEN 'Completed' 
+                    ELSE 'Dropped' 
+                  END;
+    SET @EnrollDate = DATEADD(DAY, CAST(RAND() * 30 AS INT), '2025-01-05');
+
+    -- Tránh trùng lặp cặp (StudentId, CourseId)
+    IF NOT EXISTS (SELECT 1 FROM Enrollment WHERE StudentId = @StudentId AND CourseId = @CourseId)
+    BEGIN
+        INSERT INTO Enrollment (StudentId, CourseId, EnrollDate, Status)
+        VALUES (@StudentId, @CourseId, @EnrollDate, @Status);
+        
+        SET @EnrollCount = @EnrollCount + 1;
+    END
+END;
+
+PRINT '==================================================';
+PRINT 'SUCCESS: Seeded fully and correctly without errors!';
+PRINT '==================================================';
+SET NOCOUNT OFF;
+GO
+
+-- ==========================================
+-- 3. ĐẾM KIỂM TRA SỐ LƯỢNG (BẢO ĐẢM ĐỦ KPI)
+-- ==========================================
+SELECT 'Semester (Yêu cầu >= 5)' AS [Table], COUNT(*) AS [Total] FROM Semester
+UNION ALL
+SELECT 'Subject (Yêu cầu >= 10)', COUNT(*) FROM Subject
+UNION ALL
+SELECT 'Course (Yêu cầu >= 20)', COUNT(*) FROM Course
+UNION ALL
+SELECT 'Student (Yêu cầu >= 50)', COUNT(*) FROM Student
+UNION ALL
+SELECT 'Enrollment (Yêu cầu >= 500)', COUNT(*) FROM Enrollment
+UNION ALL
+SELECT 'Users (Authentication)', COUNT(*) FROM Users
+UNION ALL
+SELECT 'RefreshTokens', COUNT(*) FROM RefreshTokens
+UNION ALL
+SELECT 'AuditLogs', COUNT(*) FROM AuditLogs;
+GO
